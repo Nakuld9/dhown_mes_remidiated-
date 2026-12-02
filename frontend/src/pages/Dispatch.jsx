@@ -12,8 +12,20 @@ const fmtDate = d => d ? new Date(d).toLocaleDateString('en-GB').split('/').join
 const cell = { padding: '6px 8px', border: '1px solid var(--surface)', fontSize: 12 };
 const fieldInp = { width: '100%', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 4, padding: '5px 8px', color: 'var(--text)', fontSize: 13, boxSizing: 'border-box' };
 
-const emptyForm = () => ({ customer_name: '', customer_contact: '', vehicle_number: '', dispatch_date: today(), notes: '',
+const emptyForm = () => ({ customer_name: '', partner_id: '', customer_contact: '', vehicle_number: '', dispatch_date: today(), notes: '',
   consignee_gstin: '', ship_to_address: '', place_of_supply: '', jobwork_expected_return: '' });
+
+// --- Customer partner selector helpers (pure; exported for unit tests) ---
+// Commercial sale dispatches (FG, GREIGE) pick a customer from the partner master.
+// JOBWORK (processor) and YARN keep the existing free-text field unchanged.
+export const PARTNERS_ENDPOINT = '/api/erp/partners?active=true&role=CUSTOMER&limit=500';
+export const usesPartnerSelector = (dispatchType) => dispatchType === 'FG' || dispatchType === 'GREIGE';
+// Set partner_id AND mirror the chosen partner's company_name into the required
+// customer_name field; clear both when the selection is cleared. Never infers identity.
+export function applyPartnerSelection(partners, partnerId, form) {
+  const p = (partners || []).find(x => String(x.partner_id) === String(partnerId));
+  return { ...form, partner_id: p ? p.partner_id : '', customer_name: p ? (p.company_name || '') : '' };
+}
 
 const TYPE_CONFIG = {
   FG:      { label: 'Finished Goods', color: 'var(--green)', desc: 'Dispatch finished goods lots to customer' },
@@ -39,6 +51,19 @@ export default function Dispatch() {
   const [showScanner,   setShowScanner]   = useState(false);
   const [deleting,      setDeleting]      = useState(false);
   const [filterType,    setFilterType]    = useState('ALL');
+  const [partners,      setPartners]      = useState([]);
+  const [partnersLoad,  setPartnersLoad]  = useState(false);
+  const [partnersErr,   setPartnersErr]   = useState(false);
+
+  // Load active CUSTOMER partners for the commercial-dispatch selector.
+  const loadPartners = async () => {
+    setPartnersErr(false); setPartnersLoad(true);
+    try {
+      const d = await fetch(`${API}${PARTNERS_ENDPOINT}`, { headers: h() }).then(r => r.json());
+      setPartners(Array.isArray(d?.data) ? d.data : (Array.isArray(d) ? d : []));
+    } catch { setPartnersErr(true); setPartners([]); }
+    setPartnersLoad(false);
+  };
 
   const load = async () => {
     setLoading(true);
@@ -63,6 +88,12 @@ export default function Dispatch() {
     if (mode === 'view' && !detail && filteredDispatches.length > 0) loadDetail(filteredDispatches[0].dispatch_id);
   }, [dispatches, filterType]); // eslint-disable-line
 
+  // Fetch customer partners when creating a commercial (FG/GREIGE) dispatch, and
+  // on dispatch-type change into one. JOBWORK/YARN never trigger this.
+  useEffect(() => {
+    if (mode === 'new' && usesPartnerSelector(dispatchType)) loadPartners();
+  }, [mode, dispatchType]); // eslint-disable-line
+
   const docIdx = filteredDispatches.findIndex(d => d.dispatch_id === detail?.dispatch_id);
   const navTo = (i) => { if (i >= 0 && i < filteredDispatches.length) loadDetail(filteredDispatches[i].dispatch_id); };
 
@@ -70,7 +101,7 @@ export default function Dispatch() {
 
   const startNew = () => { setMode('new'); setDetail(null); setDispatchType('FG'); setForm(emptyForm()); setSelectedItems([]); loadStock('FG'); };
   const cancelEntry = () => { setMode('view'); setSelectedItems([]); setForm(emptyForm()); if (filteredDispatches.length) loadDetail(filteredDispatches[0].dispatch_id); };
-  const switchType = (t) => { setDispatchType(t); setSelectedItems([]); loadStock(t); };
+  const switchType = (t) => { setDispatchType(t); setSelectedItems([]); setForm(f => ({ ...f, partner_id: '' })); loadStock(t); };
 
   const recordReturn = async (d) => {
     const status = (window.prompt('Job-work material returned — status (RECEIVED or PARTIAL):', 'RECEIVED') || '').toUpperCase();
@@ -243,7 +274,14 @@ export default function Dispatch() {
                 ['Ship-to Address', 'ship_to_address'], ['Notes', 'notes']].map(([label, key], i) => (
                 <div key={key} style={{ padding: '9px 14px', gridColumn: (key === 'notes' || key === 'ship_to_address') ? 'span 4' : 'span 1', borderTop: '1px solid var(--surface)' }}>
                   <div style={{ color: 'var(--muted)', fontSize: 10, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 3, fontWeight: 700 }}>{label}</div>
-                  <input type={(key === 'dispatch_date' || key === 'jobwork_expected_return') ? 'date' : 'text'} value={form[key] || ''} onChange={e => setForm(f => ({ ...f, [key]: key === 'consignee_gstin' ? e.target.value.toUpperCase() : e.target.value }))} style={fieldInp} placeholder={label} />
+                  {key === 'customer_name' && usesPartnerSelector(dispatchType) ? (
+                    <select value={form.partner_id || ''} onChange={e => setForm(f => applyPartnerSelection(partners, e.target.value, f))} style={fieldInp}>
+                      <option value="">{partnersLoad ? 'Loading customers…' : partnersErr ? 'Failed to load — reopen to retry' : partners.length ? 'Select customer…' : 'No active customers'}</option>
+                      {partners.map(p => <option key={p.partner_id} value={p.partner_id}>{p.company_name}{p.partner_code ? ` (${p.partner_code})` : ''}</option>)}
+                    </select>
+                  ) : (
+                    <input type={(key === 'dispatch_date' || key === 'jobwork_expected_return') ? 'date' : 'text'} value={form[key] || ''} onChange={e => setForm(f => ({ ...f, [key]: key === 'consignee_gstin' ? e.target.value.toUpperCase() : e.target.value }))} style={fieldInp} placeholder={label} />
+                  )}
                 </div>
               ))}
             </div>
