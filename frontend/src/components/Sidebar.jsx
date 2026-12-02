@@ -91,30 +91,20 @@ const NAV_GROUPS = [
     ],
   },
   {
-    label: "FINANCE & ACCOUNTS",
-    icon: "💰",
+    // Finance separation (report 67): the accounting navigation group was removed —
+    // BUSY 21 is the accounting system of record. The pure-accounting links
+    // (Ledger, CFO, AI Accountant, Invoices, Receipts, Bank, Debt/Loans, Budgets,
+    // Cash-flow, Financial, Credit Limits, GST Report, GSTR-1) are gone. The
+    // operational BUSY-integration, costing and compliance links are retained here.
+    label: "BUSY INTEGRATION & COMPLIANCE",
+    icon: "🔗",
     links: [
-      { to: "/accounting", label: "Accounting (Ledger)", icon: "📒" },
       { to: "/busy-reconcile", label: "Busy Reconciliation", icon: "🔗" },
-      { to: "/cfo", label: "Executive CFO", icon: "📈" },
-      { to: "/ai-accountant", label: "AI Accountant", icon: "🧮" },
-      { to: "/tax-invoices", label: "Invoices (record)", icon: "🧾" },
-      { to: "/receipts", label: "Receipts & Outstanding", icon: "💰" },
-      { to: "/bank-reconciliation", label: "Bank Reconciliation", icon: "🏦" },
-      { to: "/bank-payouts", label: "Supplier Payments", icon: "💸" },
-      { to: "/debt-management", label: "Debt & Loans", icon: "🏛️" },
-      { to: "/budgets", label: "Budgets & Scenarios", icon: "📊" },
-      { to: "/cash-flow", label: "Cash-flow Forecast", icon: "💧" },
-      { to: "/profitability", label: "Mfg Profitability", icon: "🏭" },
-      { to: "/financial", label: "Financial", icon: "💰" },
-      { to: "/credit-terms", label: "Credit Limits", icon: "💳" },
+      { to: "/busy-production", label: "Production → Busy", icon: "🔗" },
       { to: "/costing", label: "Costing", icon: "₹" },
-      { to: "/gst-report", label: "GST Report", icon: "📊" },
-      { to: "/gstr1", label: "GSTR-1 Summary", icon: "🧾" },
-      { to: "/itc04", label: "ITC-04 (Job-work)", icon: "🧵" },
+      { to: "/profitability", label: "Mfg Profitability", icon: "🏭" },
       { to: "/eway", label: "E-way Bills", icon: "🚚" },
       { to: "/compliance", label: "Compliance Board", icon: "📋" },
-      { to: "/busy-production", label: "Production → Busy", icon: "🔗" },
     ],
   },
   {

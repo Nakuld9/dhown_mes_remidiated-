@@ -479,7 +479,8 @@ app.use('/api/batches', require('./src/routes/batches.routes')({ pool, verifyTok
 app.use('/api/purchase-orders', require('./src/routes/purchase-orders.routes')({ pool, verifyToken, requireRole, nextDocNumber, io }));
 app.use('/api/sales-orders', require('./src/routes/sales-orders.routes')({ pool, verifyToken, requireRole, nextInvSeq, io, sendTemplate }));
 // Bank reconciliation — proves recorded receipts against the bank statement.
-app.use('/api/bank', require('./src/routes/bank.routes')({ pool, verifyToken, requireRole }));
+// Finance separation (report 67): accounting-only API removed — BUSY 21 owns banking.
+// app.use('/api/bank', require('./src/routes/bank.routes')({ pool, verifyToken, requireRole }));
 // Trash — restore anything soft-deleted.
 app.use('/api/trash', require('./src/routes/trash.routes')({ pool, verifyToken, requireRole }));
 // Customer complaints — the one business process with no home before this.
@@ -493,7 +494,8 @@ app.get('/api/openapi.json', verifyToken, requireRole('OPERATOR'), (req, res) =>
 });
 app.use('/api/production-plans', require('./src/routes/production-plans.routes')({ pool, verifyToken, requireRole, nextInvSeq, io }));
 app.use('/api/payroll', require('./src/routes/payroll.routes')({ pool, verifyToken, requireRole, nextInvSeq, io }));
-app.use('/api/tax-invoices', require('./src/routes/tax-invoices.routes')({ pool, verifyToken, requireRole, nextInvSeq, io }));
+// Finance separation (report 67): accounting-only API removed — BUSY 21 issues invoices.
+// app.use('/api/tax-invoices', require('./src/routes/tax-invoices.routes')({ pool, verifyToken, requireRole, nextInvSeq, io }));
 // Public WhatsApp webhook (Meta reaches it directly — no app JWT; verify token gated).
 // WhatsApp AI CRM — see docs/WHATSAPP_CRM_DESIGN.md. The AI reaches MES data
 // only through the whitelisted tool layer (wa-tools), never raw SQL.
@@ -588,7 +590,8 @@ app.use('/api/itc04', require('./src/routes/itc04.routes')({ pool, verifyToken, 
 // record until a documented cutover (docs/accounting/MIGRATION_AND_CUTOVER.md).
 // Schema is created in the serialized boot block (see server.listen) with
 // retry/backoff so it does not stampede the pool at module-load time.
-app.use('/api/acct', require('./src/routes/accounting.routes')({ pool, verifyToken, requireRole }));
+// Finance separation (report 67): double-entry accounting engine removed — BUSY 21 is the SoR.
+// app.use('/api/acct', require('./src/routes/accounting.routes')({ pool, verifyToken, requireRole }));
 app.use('/api/notify', require('./src/routes/notify.routes')({ verifyToken, requireRole, sendShiftSummary, buildSummary, notifyInvoice, notifyDispatch, notifyPO }));
 // Public customer web-chat widget: same AI, same CRM inbox (channel='WEB'). No auth
 // (anonymous visitors) — allow-listed in auth.js PUBLIC_ROUTES, rate-limited within.
@@ -659,12 +662,11 @@ app.use('/api/finished-goods', require('./src/routes/finished-goods.routes')({ p
 // â"€â"€ DISPATCH â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
 
 // DISPATCH — layered module (src/routes/dispatch.routes.js)
-// Auto-invoicing: a priced dispatch raises a DRAFT tax invoice via the same GST
-// service the manual Tax Invoice screen uses, linked by dispatch_challans.invoice_id.
-const taxInvoicesService = require('./src/services/tax-invoices.service')(
-  require('./src/repositories/tax-invoices.repository')(pool), { nextInvSeq, io });
-const dispatchInvoicer = require('./src/lib/dispatch-invoice')({ pool, taxInvoices: taxInvoicesService });
-app.use('/api/dispatch', require('./src/routes/dispatch.routes')({ pool, verifyToken, requireRole, nextSeq, numOrNull, postToLedger, autoInvoice: dispatchInvoicer }));
+// Finance separation (report 67): BUSY 21 is the accounting system of record, so
+// MES no longer raises a tax invoice on dispatch — autoInvoice is disabled. The
+// dispatch pricing/GST fields (rate_per_kg, gst_rate, taxable_value, gst_amount)
+// are RETAINED for the delivery challan and the DocBridge Sale (type 9) mapping.
+app.use('/api/dispatch', require('./src/routes/dispatch.routes')({ pool, verifyToken, requireRole, nextSeq, numOrNull, postToLedger, autoInvoice: null }));
 
 // --- Release Assignment ---
 
@@ -889,19 +891,23 @@ app.use('/api/busy-sync', require('./src/routes/busy-sync.routes')({ pool, verif
 app.use('/api/imports', require('./src/routes/imports.routes')({ pool, verifyToken, requireRole }));
 
 // DEBT & LOAN MANAGEMENT — CFO module §10 (src/routes/loans.routes.js)
-app.use('/api/loans', require('./src/routes/loans.routes')({ pool, verifyToken, requireRole, nextSeq }));
+// Finance separation (report 67): accounting-only API removed.
+// app.use('/api/loans', require('./src/routes/loans.routes')({ pool, verifyToken, requireRole, nextSeq }));
 
 // BUDGET & SCENARIO PLANNING — CFO module §11 (src/routes/budgets.routes.js)
-app.use('/api/budgets', require('./src/routes/budgets.routes')({ pool, verifyToken, requireRole }));
+// Finance separation (report 67): accounting-only API removed.
+// app.use('/api/budgets', require('./src/routes/budgets.routes')({ pool, verifyToken, requireRole }));
 
 // ROLLING CASH-FLOW FORECAST — CFO module §5 (src/routes/cashflow.routes.js)
-app.use('/api/cashflow', require('./src/routes/cashflow.routes')({ pool, verifyToken, requireRole }));
+// Finance separation (report 67): accounting-only API removed.
+// app.use('/api/cashflow', require('./src/routes/cashflow.routes')({ pool, verifyToken, requireRole }));
 
 // MANUFACTURING PROFITABILITY — CFO module §7 (src/routes/profitability.routes.js)
 app.use('/api/profitability', require('./src/routes/profitability.routes')({ pool, verifyToken, requireRole }));
 
 // EXECUTIVE CFO DASHBOARD — CFO module §4 (src/routes/cfo.routes.js)
-app.use('/api/cfo', require('./src/routes/cfo.routes')({ pool, verifyToken, requireRole }));
+// Finance separation (report 67): accounting-only API removed.
+// app.use('/api/cfo', require('./src/routes/cfo.routes')({ pool, verifyToken, requireRole }));
 
 // MORNING BRIEFING — daily owner snapshot (src/routes/briefing.routes.js)
 app.use('/api/briefing', require('./src/routes/briefing.routes')({ pool, verifyToken, requireRole }));
@@ -1027,8 +1033,9 @@ server.listen(APP_PORT, async () => {
   // them out on VD). ensureAccountingSchema opens its own transaction-scoped
   // client, so it is the one most sensitive to a saturated pool — retry matters.
   await withDbRetry('shade-approvals', () => require('./src/lib/shade-approvals')(pool).ensure()).catch(() => {});
-  await withDbRetry('acct', () => require('./src/lib/accounting/schema').ensureAccountingSchema(pool))
-    .then(() => console.log('Accounting schema ready')).catch(() => {});
+  // Finance separation (report 67): the double-entry accounting engine is removed —
+  // BUSY 21 is the accounting system of record. The `acct` schema is NO LONGER
+  // created on fresh install. (Existing data is retained, not dropped.)
   // JWT revocation blocklist: ensure table + load the in-memory cache so verifyToken
   // can reject revoked tokens from the first request after boot.
   await require('./src/lib/token-revocation').init(pool).catch((e) => console.error('[token-revocation] init failed:', e.message));
@@ -1098,8 +1105,10 @@ server.listen(APP_PORT, async () => {
   // Busy read-bridge drop-folder poller — Phase 1 (read-only). Picks up the
   // Windows extractor's busy-extract_*.json, mirrors Busy masters + TB into the
   // acct schema and reconciles. No-op until BUSY_INBOX_DIR is set; never writes to Busy.
-  const busyInboxMin = Math.max(parseInt(process.env.BUSY_INBOX_INTERVAL_MIN, 10) || 10, 1);
-  require('./src/lib/accounting/busy-inbox')(pool).start({ intervalMs: busyInboxMin * 60 * 1000 });
+  // Finance separation (report 67): the accounting BUSY-inbox poller (mirrors BUSY
+  // masters/TB into the acct schema) is removed — BUSY 21 owns accounting.
+  // const busyInboxMin = Math.max(parseInt(process.env.BUSY_INBOX_INTERVAL_MIN, 10) || 10, 1);
+  // require('./src/lib/accounting/busy-inbox')(pool).start({ intervalMs: busyInboxMin * 60 * 1000 });
 
   // Start machine alert polling every 60 seconds (WhatsApp Cloud API).
   if (process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID) {

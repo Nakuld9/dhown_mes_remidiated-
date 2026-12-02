@@ -50,7 +50,6 @@ import WorkOrders from "./pages/WorkOrders";
 import SpareParts from "./pages/SpareParts";
 import KnittingLibrary from "./pages/KnittingLibrary";
 import GRN from "./pages/GRN";
-import InvoiceOCR from "./pages/InvoiceOCR";
 import ShadeCards from "./pages/ShadeCards";
 import ShadeApprovals from "./pages/ShadeApprovals";
 import JobworkReconciliation from "./pages/JobworkReconciliation";
@@ -61,7 +60,6 @@ import QualityInspection from "./pages/QualityInspection";
 import Traceability from "./pages/Traceability";
 import InventoryReports from "./pages/InventoryReports";
 import Costing from "./pages/Costing";
-import AccountingWorkspace from "./pages/accounting/AccountingWorkspace";
 import ItemMaster from "./pages/ItemMaster";
 import Partners from "./pages/Partners";
 import AdminMasters from "./pages/AdminMasters";
@@ -71,11 +69,6 @@ import WhatsAppCampaigns from "./pages/WhatsAppCampaigns";
 import OptinGrowth from "./pages/OptinGrowth";
 import StockStatement from "./pages/StockStatement";
 import WorkCenterStock from "./pages/WorkCenterStock";
-import GSTReport from "./pages/GSTReport";
-import GSTR1 from "./pages/GSTR1";
-import FinancialDashboard from "./pages/FinancialDashboard";
-import BankReconciliation from "./pages/BankReconciliation";
-import BankPayouts from "./pages/BankPayouts";
 import Trash from "./pages/Trash";
 import Complaints from "./pages/Complaints";
 import Compliance from "./pages/Compliance";
@@ -83,12 +76,9 @@ import Retention from "./pages/Retention";
 import SystemMonitor from "./pages/SystemMonitor";
 import ApprovalMatrix from "./pages/ApprovalMatrix";
 import StockValuation from "./pages/StockValuation";
-import CreditTerms from "./pages/CreditTerms";
 import AIPerformance from "./pages/AIPerformance";
 import PartnerScorecard from "./pages/PartnerScorecard";
-import ITC04 from "./pages/ITC04";
 import BusyProduction from "./pages/BusyProduction";
-import AIAccountant from "./pages/AIAccountant";
 import ImportControlTower from "./pages/ImportControlTower";
 import ImportDetail from "./pages/ImportDetail";
 import ImportReports from "./pages/ImportReports";
@@ -101,16 +91,10 @@ import OperatorMode from "./pages/OperatorMode";
 import PurchaseOrders from "./pages/PurchaseOrders";
 import SalesOrders from "./pages/SalesOrders";
 import ProspectiveBuyers from "./pages/ProspectiveBuyers";
-import DebtManagement from "./pages/DebtManagement";
-import Budgets from "./pages/Budgets";
-import CashFlowForecast from "./pages/CashFlowForecast";
 import ManufacturingProfitability from "./pages/ManufacturingProfitability";
-import ExecutiveCFO from "./pages/ExecutiveCFO";
 import BusyReconcile from "./pages/BusyReconcile";
 import ProductionPlanning from "./pages/ProductionPlanning";
 import Payroll from "./pages/Payroll";
-import TaxInvoices from "./pages/TaxInvoices";
-import Receipts from "./pages/Receipts";
 import EwayCompliance from "./pages/EwayCompliance";
 import ProofOfDelivery from "./pages/ProofOfDelivery";
 import SalesReturns from "./pages/SalesReturns";
@@ -139,7 +123,6 @@ function App() {
         <Route path="/chat" element={<WebChat />} />
         <Route path="/command-center" element={<RequireAuth><MasterDashboard /></RequireAuth>} />
         <Route path="/operator" element={<RequireAuth><OperatorMode /></RequireAuth>} />
-        <Route path="/accounting" element={<RequireAuth><AccountingWorkspace /></RequireAuth>} />
 
         {/* All protected routes — with sidebar */}
         <Route path="*" element={
@@ -172,22 +155,15 @@ function App() {
                   <Route path="/purchase-orders"      element={<PurchaseOrders />} />
                   <Route path="/sales-orders"         element={<SalesOrders />} />
                   <Route path="/prospective-buyers"   element={<ProspectiveBuyers />} />
-                  <Route path="/debt-management"     element={<DebtManagement />} />
-                  <Route path="/budgets"             element={<Budgets />} />
-                  <Route path="/cash-flow"           element={<CashFlowForecast />} />
                   <Route path="/profitability"       element={<ManufacturingProfitability />} />
-                  <Route path="/cfo"                 element={<ExecutiveCFO />} />
                   <Route path="/busy-reconcile"      element={<BusyReconcile />} />
                   <Route path="/production-planning"  element={<ProductionPlanning />} />
                   <Route path="/payroll"              element={<Payroll />} />
-                  <Route path="/tax-invoices"         element={<TaxInvoices />} />
-                  <Route path="/receipts"             element={<Receipts />} />
                   <Route path="/eway"                 element={<EwayCompliance />} />
                   <Route path="/pod"                  element={<ProofOfDelivery />} />
                   <Route path="/returns"              element={<SalesReturns />} />
                   <Route path="/allocation"           element={<Allocation />} />
                   <Route path="/grn"                  element={<GRN />} />
-                  <Route path="/invoice-ocr"          element={<InvoiceOCR />} />
                   <Route path="/shade-cards"          element={<ShadeCards />} />
                   <Route path="/shade-approvals"      element={<ShadeApprovals />} />
                   <Route path="/jobwork-reconciliation" element={<JobworkReconciliation />} />
@@ -222,12 +198,6 @@ function App() {
                   <Route path="/optin-growth"        element={<OptinGrowth />} />
                   <Route path="/stock-statement"     element={<StockStatement />} />
                   <Route path="/work-center-stock"   element={<WorkCenterStock />} />
-                  <Route path="/gst-report"          element={<GSTReport />} />
-                  <Route path="/gstr1"               element={<GSTR1 />} />
-                  <Route path="/itc04"               element={<ITC04 />} />
-                  <Route path="/financial"           element={<FinancialDashboard />} />
-                  <Route path="/bank-reconciliation" element={<BankReconciliation />} />
-                  <Route path="/bank-payouts" element={<BankPayouts />} />
                   <Route path="/trash"               element={<Trash />} />
                   <Route path="/complaints"          element={<Complaints />} />
                   <Route path="/compliance"          element={<Compliance />} />
@@ -235,11 +205,9 @@ function App() {
                   <Route path="/system-monitor"      element={<SystemMonitor />} />
                   <Route path="/approval-matrix"     element={<ApprovalMatrix />} />
                   <Route path="/stock-valuation"     element={<StockValuation />} />
-                  <Route path="/credit-terms"        element={<CreditTerms />} />
                   <Route path="/ai-performance"      element={<AIPerformance />} />
                   <Route path="/partner-scorecard"   element={<PartnerScorecard />} />
                   <Route path="/busy-production"     element={<BusyProduction />} />
-                  <Route path="/ai-accountant"       element={<AIAccountant />} />
                   <Route path="/import-control-tower" element={<ImportControlTower />} />
                   <Route path="/imports"             element={<ImportControlTower />} />
                   <Route path="/imports/:id"         element={<ImportDetail />} />
