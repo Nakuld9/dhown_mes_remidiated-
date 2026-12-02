@@ -42,6 +42,16 @@ module.exports = (pool) => {
       `SELECT * FROM busy_master_mapping WHERE entity_type=$1 AND dhown_id=$2`, [entity_type, String(dhown_id)])).rows[0] || null;
   }
 
+  // INBOUND (BUSY→MES): resolve a BUSY id to its mapped DHOWN id, or null when
+  // unmapped. Used by the inbound Purchase pipeline; it never auto-creates a
+  // mapping — an unmapped BUSY id routes the document to MANUAL_REVIEW instead.
+  async function getByBusyId(entity_type, busy_id) {
+    if (busy_id === null || busy_id === undefined || busy_id === '') return null;
+    const row = (await pool.query(
+      `SELECT * FROM busy_master_mapping WHERE entity_type=$1 AND busy_id=$2`, [entity_type, String(busy_id)])).rows[0] || null;
+    return row && row.sync_status === 'SYNCED' ? row.dhown_id : null;
+  }
+
   // Resolve a DHOWN id to its BUSY id, or HARD-FAIL. Used before any push that
   // references the master (e.g. a dispatch's warehouse/material-centre).
   async function requireBusyId(entity_type, dhown_id) {
@@ -78,7 +88,7 @@ module.exports = (pool) => {
     return (await pool.query(`SELECT * FROM busy_master_mapping WHERE sync_status='MANUAL_REVIEW' ORDER BY entity_type, dhown_id`)).rows;
   }
 
-  return { upsert, get, requireBusyId, syncWarehousesFromBusy, conflicts };
+  return { upsert, get, getByBusyId, requireBusyId, syncWarehousesFromBusy, conflicts };
 };
 
 class MappingError extends Error {

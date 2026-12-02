@@ -19,6 +19,7 @@ const CAPABILITY_KEYS = [
   'can_return_reference', // return the BUSY voucher/doc reference synchronously
   'is_async_posting',  // BUSY posting completes later (file import) → AWAITING_BUSY
   'can_read_posting_status', // query confirmed posting status
+  'can_read_purchases', // read inbound Purchase vouchers BUSY→MES (Stage A inbound)
   'writes_directly_to_busy_db', // MUST be false — never write BUSY's internal DB
 ];
 
@@ -56,4 +57,42 @@ function selectConnector(pool, opts = {}) {
   }
 }
 
-module.exports = { CAPABILITY_KEYS, REQUIRED_METHODS, assertConnector, selectConnector };
+// ── Inbound read connector (Stage A: BUSY Purchase → MES) ──────────────────
+// A SEPARATE, read-only contract for pulling inbound documents (Purchase first).
+// It never pushes to BUSY, so it is asserted on its own method set and does NOT
+// change the outbound REQUIRED_METHODS above. Direction is strictly BUSY→MES.
+const INBOUND_READ_METHODS = ['capabilities', 'health', 'readPurchases', 'readPurchase'];
+
+function assertInboundConnector(c) {
+  for (const m of INBOUND_READ_METHODS) {
+    if (typeof c[m] !== 'function') throw new Error(`Inbound BusyConnector missing method: ${m}`);
+  }
+  const caps = c.capabilities();
+  if (caps.writes_directly_to_busy_db === true) {
+    throw new Error('An inbound connector that writes to BUSY\'s internal database is forbidden.');
+  }
+  if (caps.can_push_document === true) {
+    throw new Error('An inbound read connector must not advertise can_push_document (it is read-only).');
+  }
+  return c;
+}
+
+// Select the inbound read adapter. Default is the synthetic mock — a real adapter
+// is only added once the vendor Purchase API is confirmed, documented and credentialled.
+function selectInboundConnector(opts = {}) {
+  const which = (opts.connector || process.env.BUSY_INBOUND_CONNECTOR || 'mock').toLowerCase();
+  switch (which) {
+    case 'mock':
+      return assertInboundConnector(require('./adapters/mock-purchase-api')(opts));
+    case 'vendor':
+    case 'api':
+      throw new Error(`Inbound BUSY connector '${which}' is not implemented — vendor Purchase API unconfirmed. Use 'mock'.`);
+    default:
+      throw new Error(`Unknown BUSY_INBOUND_CONNECTOR '${which}'.`);
+  }
+}
+
+module.exports = {
+  CAPABILITY_KEYS, REQUIRED_METHODS, assertConnector, selectConnector,
+  INBOUND_READ_METHODS, assertInboundConnector, selectInboundConnector,
+};
