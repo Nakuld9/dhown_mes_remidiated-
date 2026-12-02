@@ -364,7 +364,7 @@ const D = '2026-10-01';
   // DISPATCH_COGS at the actual accumulated roll cost.
   await pool.query(`INSERT INTO public.cost_entries (reference_type,reference_id,cost_component,amount_rs,quantity_kg) VALUES ('ROLL','90001','YARN_COST',1200,10)`);
   const dispId = (await pool.query(`INSERT INTO public.dispatch_challans (dispatch_number, customer_name, dispatch_date, status) VALUES ('ZZD1','ZZ Customer','2026-10-18','DISPATCHED') RETURNING dispatch_id`)).rows[0].dispatch_id;
-  await pool.query(`INSERT INTO public.dispatch_items (dispatch_id, roll_id, weight_kg) VALUES ($1,90001,10)`, [dispId]);
+  await pool.query(`INSERT INTO public.dispatch_items (dispatch_id, roll_id, weight_kg) VALUES ($1,'90001',10)`, [dispId]);
   const sd = await meb.syncDispatch({ mode: 'POST' }, A);
   ok(sd.emitted >= 1, 'dispatch sync emits a DISPATCH_COGS event', JSON.stringify({ emitted: sd.emitted, skipped: sd.skipped }));
   const dispOb = (await ob.list({})).find((r) => r.source_ref === `DISP:${dispId}`);
@@ -515,7 +515,7 @@ const D = '2026-10-01';
   await pool.query(`DELETE FROM public.tax_invoices WHERE invoice_number LIKE 'ZZINV%'`).catch(() => {});
   await pool.query(`DELETE FROM public.cost_entries WHERE entry_id = ANY($1)`, [[weId, jwId]]).catch(() => {});
   await pool.query(`DELETE FROM public.cost_entries WHERE reference_type='ROLL' AND reference_id='90001'`).catch(() => {});
-  await pool.query(`DELETE FROM public.dispatch_items WHERE roll_id=90001`).catch(() => {});
+  await pool.query(`DELETE FROM public.dispatch_items WHERE roll_id='90001'`).catch(() => {});
   await pool.query(`DELETE FROM public.dispatch_challans WHERE dispatch_number='ZZD1'`).catch(() => {});
   await pool.query(`DELETE FROM public.yarn_lots WHERE grn_id=$1`, [grnId]).catch(() => {});
   await pool.query(`DELETE FROM public.grn WHERE grn_id=$1`, [grnId]).catch(() => {});
