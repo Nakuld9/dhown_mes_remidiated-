@@ -1,0 +1,10 @@
+dispatch_customer_name,review_class,candidate_partner_id,candidate_company_name,candidate_is_active,reviewer_decision,approved_partner_id,reviewer,review_date,notes
+# HUMAN-REVIEWED TEMPLATE — do NOT auto-fill. One row per distinct NULL-partner customer_name (from profiling query 4).
+# review_class: ONE_CANDIDATE | MULTIPLE_CANDIDATES | NONE  (from the SQL; a candidate is a SUGGESTION, not an identity)
+# reviewer_decision: CONFIRM | REJECT | LEAVE_NULL   (REJECT/LEAVE_NULL keep the dispatch MANUAL_REVIEW)
+# approved_partner_id: fill ONLY when reviewer_decision=CONFIRM and a human verified the match
+# No backfill may run from this file until it is fully reviewed AND separately approved.
+# --- example rows (illustrative; replace with real profiling output) ---
+<EXAMPLE CUSTOMER A>,ONE_CANDIDATE,,,,,,,,
+<EXAMPLE CUSTOMER B>,MULTIPLE_CANDIDATES,,,,,,,,
+<EXAMPLE CUSTOMER C>,NONE,,,,,,,,
