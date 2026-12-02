@@ -55,12 +55,22 @@ module.exports = (pool, { postToLedger }) => ({
     return { ...dc, items: items.rows };
   },
 
+  // Customer-identity validation against the partner master (read-only). Returns
+  // the partner row when it exists and is active, else null. Used by the service
+  // to reject an invalid partner_id; identity is NEVER resolved from free text here.
+  async findPartner(partner_id) {
+    const r = await pool.query(
+      'SELECT partner_id, company_name FROM partners WHERE partner_id = $1 AND is_active = true', [partner_id]);
+    return r.rows[0] || null;
+  },
+
   // Whole challan-creation transaction. `priced[i]` is the pricing line for items[i]
   // (computed in the service). Returns { row } on success or { badRequest } on a
   // stock conflict (transaction rolled back).
   async createDispatch({ dispatch_number, customer_name, customer_contact, vehicle_number, dispatch_date,
                          notes, dispatch_type, items, priced, total_kg, hasPricing, totTaxable, totGst, username,
-                         qc_override_reason, consignee_gstin, ship_to_address, place_of_supply, jobwork_expected_return }) {
+                         qc_override_reason, consignee_gstin, ship_to_address, place_of_supply, jobwork_expected_return,
+                         partner_id = null }) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -69,15 +79,16 @@ module.exports = (pool, { postToLedger }) => ({
         `INSERT INTO dispatch_challans
            (dispatch_number, customer_name, customer_contact, vehicle_number, dispatch_date, total_weight_kg, notes, dispatch_type, created_by,
             total_taxable_value, total_gst, grand_total, consignee_gstin, ship_to_address, place_of_supply,
-            jobwork_return_status, jobwork_expected_return)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+            jobwork_return_status, jobwork_expected_return, partner_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
         [dispatch_number, customer_name, customer_contact || null, vehicle_number || null, dispatch_date,
          total_kg.toFixed(3), notes || null, dispatch_type, username,
          hasPricing ? totTaxable.toFixed(2) : null,
          hasPricing ? totGst.toFixed(2) : null,
          hasPricing ? (totTaxable + totGst).toFixed(2) : null,
          consignee_gstin || null, ship_to_address || null, place_of_supply || null,
-         isJobwork ? 'PENDING' : null, isJobwork ? (jobwork_expected_return || null) : null]
+         isJobwork ? 'PENDING' : null, isJobwork ? (jobwork_expected_return || null) : null,
+         partner_id]
       );
       const dispatch_id = d.rows[0].dispatch_id;
 

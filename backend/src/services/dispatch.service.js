@@ -15,11 +15,28 @@ module.exports = (repo, { nextSeq, numOrNull, autoInvoice }) => ({
 
   async create(body, username) {
     const { customer_name, customer_contact, vehicle_number, dispatch_date, notes, items,
-            dispatch_type = 'FG', qc_override_reason,
+            dispatch_type = 'FG', qc_override_reason, partner_id,
             consignee_gstin, ship_to_address, place_of_supply, jobwork_expected_return } = body;
     if (!customer_name || !dispatch_date || !Array.isArray(items) || !items.length)
       return { badRequest: 'customer_name, dispatch_date, items[] required' };
     const isJobwork = dispatch_type === 'JOBWORK';
+
+    // Customer identity: an OPTIONAL explicit link to the partner master. It is
+    // never inferred from the free-text customer_name, and it is never guessed
+    // when absent — an unlinked dispatch simply keeps partner_id NULL (and will be
+    // MANUAL_REVIEW for BUSY). When supplied it must reference an existing, active
+    // partner; an invalid id is rejected rather than silently dropped. customer_name
+    // is still required and preserved as-is for display/history.
+    let resolvedPartnerId = null;
+    if (partner_id !== undefined && partner_id !== null && partner_id !== '') {
+      const pid = Number(partner_id);
+      if (!Number.isInteger(pid) || pid <= 0)
+        return { badRequest: 'partner_id must be a positive integer referencing an existing partner' };
+      const partner = await repo.findPartner(pid);
+      if (!partner)
+        return { badRequest: `partner_id ${pid} does not refer to an existing active partner` };
+      resolvedPartnerId = partner.partner_id;
+    }
 
     const dispatch_number = await nextSeq('DC', 'dispatch_challans', 'dispatch_number');
     const total_kg = items.reduce((s, i) => s + parseFloat(i.weight_kg || 0), 0);
@@ -43,6 +60,7 @@ module.exports = (repo, { nextSeq, numOrNull, autoInvoice }) => ({
       dispatch_number, customer_name, customer_contact, vehicle_number, dispatch_date,
       notes, dispatch_type, items, priced, total_kg, hasPricing, totTaxable, totGst, username,
       qc_override_reason, consignee_gstin, ship_to_address, place_of_supply, jobwork_expected_return,
+      partner_id: resolvedPartnerId,
     });
     if (result.badRequest) return result;
 
