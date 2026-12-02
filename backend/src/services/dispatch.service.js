@@ -1,7 +1,12 @@
 // Dispatch service — validation, pricing, and post-commit side effects.
 // Pricing logic migrated verbatim from the inline handler. nextSeq/numOrNull are
 // injected from server.js (shared helpers, used by other modules too).
-module.exports = (repo, { nextSeq, numOrNull, autoInvoice }) => ({
+// `requireCommercialPartner` is OFF by default (honours env REQUIRE_COMMERCIAL_PARTNER
+// only when explicitly 'true'). While OFF, behaviour is unchanged. When ON, a
+// commercial (priced, non-JOBWORK) sale dispatch must carry a valid active partner_id.
+// Not enabled in boot/production here — see remediation/60.
+module.exports = (repo, { nextSeq, numOrNull, autoInvoice,
+                          requireCommercialPartner = process.env.REQUIRE_COMMERCIAL_PARTNER === 'true' }) => ({
   async list(filters) {
     const r = await repo.list(filters);
     return r.rows;
@@ -53,6 +58,13 @@ module.exports = (repo, { nextSeq, numOrNull, autoInvoice }) => ({
     };
     const priced = items.map(priceLine);
     const hasPricing = priced.some(p => p.taxable !== null);
+
+    // Mandatory customer identity for a commercial sale dispatch (priced, not job-work).
+    // Gated OFF by default; legacy/non-commercial flows are unaffected. `resolvedPartnerId`
+    // is already validated (exists + active) above; this only enforces its presence.
+    if (requireCommercialPartner && hasPricing && !isJobwork && !resolvedPartnerId) {
+      return { badRequest: 'partner_id is required for a commercial (priced) sale dispatch' };
+    }
     const totTaxable = priced.reduce((s, p) => s + (p.taxable || 0), 0);
     const totGst     = priced.reduce((s, p) => s + (p.gstAmt  || 0), 0);
 

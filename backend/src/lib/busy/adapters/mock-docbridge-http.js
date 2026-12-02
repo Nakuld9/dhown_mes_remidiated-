@@ -23,6 +23,7 @@ function createMockDocBridgeHttp(opts = {}) {
     if (opts.scenario === 'timeout' || timeoutsLeft > 0) { if (timeoutsLeft > 0) timeoutsLeft -= 1; throw new HttpError('request timed out', 'TIMEOUT'); }
     if (scenario === 'auth') return { httpStatus: 401, body: { error: 'unauthorized' } };
     if (scenario === 'validation') return { httpStatus: 422, body: { error: 'validation_failed', detail: opts.detail || 'party not found' } };
+    if (scenario === 'server') return { httpStatus: 503, body: { error: 'service unavailable' } }; // 5xx — connector must NOT auto-retry
     if (scenario === 'unexpected') return { httpStatus: 200, body: 'OK (plain text, not JSON)' }; // shape the connector must reject
     if (scenario === 'accepted_with_voucher') return { httpStatus: 200, body: { status: 'accepted', busy_voucher_no: opts.voucher || 'SALE/TEST/0001', internal_id: opts.internalId || 'bn-int-0001' } };
     // default: accepted, NO voucher number yet
