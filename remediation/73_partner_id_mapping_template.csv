@@ -1,0 +1,6 @@
+challan_type,party_name_freetext,review_class,candidate_partner_id,candidate_company_name,candidate_role,reviewer_decision,approved_partner_id,reviewer,review_date,notes
+# HUMAN-REVIEWED template — one row per distinct NULL-partner party per challan type.
+# review_class: ONE_CANDIDATE | MULTIPLE_CANDIDATES | NONE (from the profiling SQL; a candidate is a suggestion, not an identity)
+# reviewer_decision: CONFIRM | REJECT | LEAVE_NULL  (REJECT/LEAVE_NULL keep the record MANUAL_REVIEW)
+# approved_partner_id: fill ONLY on CONFIRM, with the verified partner and matching role for the challan type
+# No backfill runs from this file until fully reviewed AND separately approved.
