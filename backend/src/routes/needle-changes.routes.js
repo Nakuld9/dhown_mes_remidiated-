@@ -171,6 +171,80 @@ module.exports = ({ pool, verifyToken, requireRole }) => {
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
+  // ── Reporting (read-only, additive; Milestone 105 Phase 6) ────────────────
+  // Needle consumption by machine and by part over a date window. Real data only
+  // (spare_part_movements consumed on needle_change docs) — nothing invented.
+  router.get('/consumption', verifyToken, requireRole('OPERATOR'), async (req, res) => {
+    try {
+      const to = req.query.to || new Date().toISOString().slice(0, 10);
+      const from = req.query.from || new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
+      const args = [from, to];
+      let machineFilter = '';
+      if (req.query.machine_id) { args.push(req.query.machine_id); machineFilter = `AND nc.machine_id = $${args.length}`; }
+
+      const byMachine = (await pool.query(
+        `SELECT nc.machine_id, m.machine_name,
+                COUNT(DISTINCT nc.id)::int AS changes,
+                COALESCE(SUM(mv.quantity),0)::numeric AS qty_consumed,
+                COALESCE(SUM(mv.total_cost),0)::numeric AS total_cost
+           FROM needle_change nc
+           JOIN machines m ON m.machine_id = nc.machine_id
+           LEFT JOIN spare_part_movements mv ON mv.needle_change_id = nc.id
+          WHERE nc.change_date >= $1 AND nc.change_date <= $2 ${machineFilter}
+          GROUP BY nc.machine_id, m.machine_name
+          ORDER BY total_cost DESC NULLS LAST`, args)).rows;
+
+      const byPart = (await pool.query(
+        `SELECT sp.id AS part_id, sp.part_name, sp.sku, sp.category,
+                COALESCE(SUM(mv.quantity),0)::numeric AS qty_consumed,
+                COALESCE(SUM(mv.total_cost),0)::numeric AS total_cost
+           FROM needle_change nc
+           JOIN spare_part_movements mv ON mv.needle_change_id = nc.id
+           JOIN spare_parts sp ON sp.id = mv.part_id
+          WHERE nc.change_date >= $1 AND nc.change_date <= $2 ${machineFilter}
+          GROUP BY sp.id, sp.part_name, sp.sku, sp.category
+          ORDER BY qty_consumed DESC`, args)).rows;
+
+      res.json({ from, to, by_machine: byMachine, by_part: byPart });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // Change frequency + full-bed/breakage split per machine. Optional alert ONLY
+  // when a threshold is explicitly configured in app_settings
+  // (needle_change_alert_per_30d) — no hardcoded needle-life rule is invented.
+  router.get('/trends', verifyToken, requireRole('OPERATOR'), async (req, res) => {
+    try {
+      const days = Math.min(Math.max(parseInt(req.query.days || '90', 10) || 90, 1), 730);
+      const configured = (await pool.query(
+        `SELECT value FROM app_settings WHERE key='needle_change_alert_per_30d'`)).rows[0]?.value;
+      const alertPer30d = configured != null && configured !== '' ? Number(configured) : null;
+
+      const rows = (await pool.query(
+        `SELECT nc.machine_id, m.machine_name,
+                COUNT(*)::int AS changes,
+                COUNT(*) FILTER (WHERE nc.change_type='FULL_BED')::int AS full_bed,
+                COUNT(*) FILTER (WHERE nc.change_type='BREAKAGE')::int AS breakage,
+                MIN(nc.change_date) AS first_change,
+                MAX(nc.change_date) AS last_change
+           FROM needle_change nc
+           JOIN machines m ON m.machine_id = nc.machine_id
+          WHERE nc.change_date >= (CURRENT_DATE - ($1::int))
+          GROUP BY nc.machine_id, m.machine_name
+          ORDER BY changes DESC`, [days])).rows;
+
+      const trends = rows.map((r) => {
+        const per30d = Math.round((r.changes / days) * 30 * 100) / 100;
+        return {
+          ...r,
+          changes_per_30d: per30d,
+          // alert only when a limit is configured AND exceeded — never invented
+          alert: alertPer30d != null && per30d > alertPer30d,
+        };
+      });
+      res.json({ window_days: days, alert_threshold_per_30d: alertPer30d, trends });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
   // Delete a change document: reverse every line's stock, then remove.
   router.delete('/:id', verifyToken, requireRole('SUPERVISOR'), async (req, res) => {
     const client = await pool.connect();

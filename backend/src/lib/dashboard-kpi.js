@@ -1,7 +1,7 @@
 // Operations dashboard — one cross-domain KPI snapshot of the mill, pulling from
 // the same sources the AI agents use so the numbers always agree. Read-only.
 
-const { computeLiveStatus } = require('./machine');
+const fleetStatus = require('./machine/fleet-status');
 
 const SO_CLOSED = `('DISPATCHED','COMPLETED','CLOSED','CANCELLED','DELIVERED','FULLY DISPATCHED')`;
 const PO_CLOSED = `('CLOSED','COMPLETED','CANCELLED','RECEIVED','FULLY RECEIVED')`;
@@ -14,12 +14,19 @@ module.exports = (pool) => {
     const prod = (await pool.query(
       `SELECT COUNT(*) AS rolls, COALESCE(SUM(actual_weight_kg),0) AS kg
          FROM rolls WHERE closed_at::date = CURRENT_DATE AND COALESCE(warehouse_status,'') <> 'CANCELLED'`)).rows[0];
-    const machRows = (await pool.query(
-      `SELECT ld.dc_status, ld.rpm FROM machines m
-         LEFT JOIN machine_live_data ld ON ld.machine_id = m.machine_id
-        WHERE COALESCE(m.active,true)=true`)).rows;
-    const mach = machRows.map(x => computeLiveStatus(x.dc_status, x.rpm));
-    const machines = { total: mach.length, running: mach.filter(s => s === 'RUNNING').length, offline: mach.filter(s => s === 'OFFLINE').length };
+    // Machine status comes from the ONE canonical calculation (fleet-status) so
+    // the Operations Dashboard, Main Dashboard and TV Dashboard always agree on
+    // counts and classifications. `total` is the active-machine denominator.
+    const fleet = await fleetStatus.computeFleetStatus(pool);
+    const c = fleet.counts;
+    const machines = {
+      total: c.active_total, running: c.RUNNING, idle: c.IDLE, stopped: c.STOPPED,
+      downtime: c.DOWNTIME, maintenance: c.MAINTENANCE, offline: c.OFFLINE, inactive: c.inactive,
+    };
+    // Compact board for the Operations "Live machines" strip — same statuses.
+    const machine_board = fleet.machines.map((m) => ({
+      machine_id: m.machine_id, machine_name: m.machine_name, status: m.status,
+    }));
 
     // Quality — reject rate over the last 30 days (from the 4-point report).
     const q = await require('./fabric-inspection')(pool).report({ from: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10) });
@@ -29,7 +36,11 @@ module.exports = (pool) => {
 
     // Inventory: yarn / greige / finished on hand, low-stock, and at-vendor.
     const yarn = (await pool.query(`SELECT COALESCE(SUM(current_stock_kg),0) kg FROM yarn_lots WHERE COALESCE(current_stock_kg,0)>0`)).rows[0];
-    const greige = (await pool.query(`SELECT COALESCE(SUM(actual_weight_kg),0) kg FROM rolls WHERE COALESCE(warehouse_status,'')='IN_STOCK' AND COALESCE(quarantine_status,'NONE')='NONE'`)).rows[0];
+    // M109: canonical greige-available definition (status APPROVED + warehouse
+    // GREIGE), matching the greige warehouse views, dispatch picker and costing.
+    // Previously this used warehouse_status='IN_STOCK', which saw only manual
+    // rolls and never the live-approved GREIGE rolls — the F-11 divergence.
+    const greige = (await pool.query(`SELECT COALESCE(SUM(actual_weight_kg),0) kg FROM rolls WHERE status='APPROVED' AND (warehouse_status IS NULL OR warehouse_status='GREIGE') AND COALESCE(quarantine_status,'NONE')='NONE'`)).rows[0];
     const finished = (await pool.query(`SELECT COALESCE(SUM(weight_kg),0) kg FROM finished_goods WHERE COALESCE(weight_kg,0)>0`)).rows[0];
     const low = (await pool.query(`SELECT COUNT(*) n FROM yarn_lots WHERE COALESCE(current_stock_kg,0)>0 AND current_stock_kg <= COALESCE(NULLIF(low_stock_threshold_kg,0),100)`)).rows[0];
     const atVendor = (await pool.query(`SELECT COALESCE(SUM(sent_weight_kg),0) kg, COUNT(*) FILTER (WHERE expected_return_date < CURRENT_DATE) overdue FROM subcontract_challans WHERE COALESCE(status,'')='SENT'`)).rows[0];
@@ -45,6 +56,7 @@ module.exports = (pool) => {
       generated_at: new Date().toISOString(),
       production: { rolls_today: Number(prod.rolls), kg_today: r2(prod.kg) },
       machines,
+      machine_board,
       quality,
       inventory: {
         yarn_kg: r2(yarn.kg), greige_kg: r2(greige.kg), finished_kg: r2(finished.kg),

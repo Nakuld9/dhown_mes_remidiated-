@@ -24,7 +24,15 @@ module.exports = (pool) => ({
     const rollConds = []; const rollParams = [];
     if (from) { rollConds.push(`r.approved_at::date >= $${rollParams.length + 1}`); rollParams.push(from); }
     if (to)   { rollConds.push(`r.approved_at::date <= $${rollParams.length + 1}`); rollParams.push(to); }
-    const rollWhere = rollConds.length ? `WHERE r.status='APPROVED' AND ${rollConds.join(' AND ')}` : `WHERE r.status='APPROVED'`;
+    // M109: cost-eligible greige = APPROVED rolls WITH a yarn-consumption basis.
+    // Manual-production rolls (source='MANUAL') are approved greige inventory but
+    // carry no yarn issue / cost entry, so they are excluded from yarn-variance
+    // costing — including their kg would fabricate an impossible yield. This keeps
+    // costing totals identical to before the M109 backfill (remediation/134).
+    const MANUAL_GUARD = `r.source IS DISTINCT FROM 'MANUAL'`;
+    const rollWhere = rollConds.length
+      ? `WHERE r.status='APPROVED' AND ${MANUAL_GUARD} AND ${rollConds.join(' AND ')}`
+      : `WHERE r.status='APPROVED' AND ${MANUAL_GUARD}`;
     return pool.query(`
       SELECT r.machine_id,
              r.approved_at::date AS prod_date,
@@ -41,7 +49,7 @@ module.exports = (pool) => ({
 
   // ── BOM variance ──
   bomProduced({ from, to }) {
-    const prodConds = ["r.status='APPROVED'"]; const prodParams = [];
+    const prodConds = ["r.status='APPROVED'", "r.source IS DISTINCT FROM 'MANUAL'"]; const prodParams = [];
     if (from) { prodConds.push(`r.approved_at::date >= $${prodParams.length + 1}`); prodParams.push(from); }
     if (to)   { prodConds.push(`r.approved_at::date <= $${prodParams.length + 1}`); prodParams.push(to); }
     return pool.query(`
@@ -157,7 +165,7 @@ module.exports = (pool) => ({
         LEFT JOIN machines m ON m.machine_id = yi.machine_id
         LEFT JOIN (
           SELECT machine_id, SUM(actual_weight_kg) AS fabric_kg FROM rolls
-          WHERE status='APPROVED' AND approved_at >= NOW() - INTERVAL '30 days'
+          WHERE status='APPROVED' AND source IS DISTINCT FROM 'MANUAL' AND approved_at >= NOW() - INTERVAL '30 days'
           GROUP BY machine_id
         ) fab ON fab.machine_id = yi.machine_id
         WHERE yi.created_at >= NOW() - INTERVAL '30 days'

@@ -368,7 +368,7 @@ app.use('/api/users', require('./src/routes/users.routes')({ pool, verifyToken, 
 // ==========================
 
 // AUDIT LOGS (layered: src/routes/audit-logs.routes.js)
-app.use('/api/audit-logs', require('./src/routes/audit-logs.routes')({ pool, verifyToken }));
+app.use('/api/audit-logs', require('./src/routes/audit-logs.routes')({ pool, verifyToken, requireRole }));
 
 // ==========================
 // AUTH â€" LOGIN (rate-limited)

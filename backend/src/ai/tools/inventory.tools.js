@@ -14,10 +14,12 @@ module.exports = function registerInventoryTools(registry, { pool }) {
                 COALESCE(SUM(current_stock_kg),0) AS kg,
                 COALESCE(SUM(current_cones),0) AS cones
            FROM yarn_lots WHERE COALESCE(current_stock_kg,0) > 0`)).rows[0];
+      // M109: canonical greige-available definition (APPROVED + GREIGE), aligned
+      // with the greige warehouse views and dashboard KPI (F-11 fix).
       const greige = (await pool.query(
         `SELECT COUNT(*) AS rolls, COALESCE(SUM(actual_weight_kg),0) AS kg
            FROM rolls
-          WHERE COALESCE(warehouse_status,'') = 'IN_STOCK'
+          WHERE status='APPROVED' AND (warehouse_status IS NULL OR warehouse_status='GREIGE')
             AND COALESCE(quarantine_status,'NONE') = 'NONE'`)).rows[0];
       const finished = (await pool.query(
         `SELECT COUNT(*) AS entries,

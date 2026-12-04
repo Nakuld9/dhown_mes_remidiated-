@@ -24,29 +24,28 @@ const Section = ({ title, children }) => (
   </div>
 );
 
-const machStatus = (m) => {
-  const dc = String(m.dc_status || "").toLowerCase();
-  if (dc !== "online") return "OFFLINE";
-  return Number(m.rpm || 0) > 0 ? "RUNNING" : "STOPPED";
+// Canonical status palette — matches the fleet-status vocabulary used by the
+// Main Dashboard and TV board. Status now comes from the backend (one calc), so
+// the Operations board no longer re-derives it from dc_status/rpm.
+const SC = {
+  RUNNING: "var(--green)", IDLE: "var(--gold)", STOPPED: "var(--crit)",
+  DOWNTIME: "var(--crit)", MAINTENANCE: "#2563eb", OFFLINE: "var(--border)", INACTIVE: "var(--faint)",
 };
-const SC = { RUNNING: "var(--green)", STOPPED: "var(--gold)", OFFLINE: "var(--border)" };
 
 export default function OperationsDashboard() {
   const [d, setD] = useState(null);
-  const [machines, setMachines] = useState([]);
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     setErr(""); setLoading(true);
     try {
-      const [ops, mc] = await Promise.all([
-        fetch(`${API}/api/dashboard/operations`, { headers: auth() }).then(r => r.json()),
-        fetch(`${API}/api/machines`, { headers: auth() }).then(r => r.ok ? r.json() : []),
-      ]);
+      // One request. /api/dashboard/operations already carries the canonical
+      // machine counts (d.machines) and the per-machine board (d.machine_board),
+      // both from the shared fleet-status calculation — no second machines fetch.
+      const ops = await fetch(`${API}/api/dashboard/operations`, { headers: auth() }).then(r => r.json());
       if (ops.error) throw new Error(ops.error);
       setD(ops);
-      setMachines(Array.isArray(mc) ? mc : (mc.machines || []));
     } catch (e) { setErr(e.message); }
     finally { setLoading(false); }
   }, []);
@@ -88,26 +87,27 @@ export default function OperationsDashboard() {
             <Tile label="Yarn shortfall" value={`${kg(d.mrp.shortfall_kg)} kg`} alert={d.mrp.shortfall_kg > 0} />
           </Section>
 
-          {/* Live machine board */}
+          {/* Live machine board — canonical status from the backend board */}
           <div style={{ marginBottom: 8 }}>
             <div style={{ color: "var(--muted)", fontSize: 12, textTransform: "uppercase", letterSpacing: 1, margin: "0 0 8px 2px" }}>Live machines</div>
             <div style={{ ...card }}>
-              {!machines.length ? <div style={{ color: "var(--muted)", fontSize: 13 }}>No machines.</div> : (
+              {!(d.machine_board && d.machine_board.length) ? <div style={{ color: "var(--muted)", fontSize: 13 }}>No machines.</div> : (
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                  {machines.map(m => {
-                    const s = machStatus(m);
+                  {d.machine_board.map(m => {
+                    const s = m.status || "OFFLINE";
+                    const c = SC[s] || "var(--border)";
                     return (
-                      <div key={m.machine_id} title={`${m.machine_name || m.machine_id} · ${s}${m.rpm ? " · " + m.rpm + " rpm" : ""}`}
-                        style={{ display: "flex", alignItems: "center", gap: 7, background: "var(--surface)", border: `1px solid ${SC[s]}`, borderRadius: 7, padding: "7px 11px", fontSize: 12 }}>
-                        <span style={{ width: 8, height: 8, borderRadius: "50%", background: SC[s] }} />
+                      <div key={m.machine_id} title={`${m.machine_name || m.machine_id} · ${s}`}
+                        style={{ display: "flex", alignItems: "center", gap: 7, background: "var(--surface)", border: `1px solid ${c}`, borderRadius: 7, padding: "7px 11px", fontSize: 12 }}>
+                        <span style={{ width: 8, height: 8, borderRadius: "50%", background: c }} />
                         <span style={{ fontFamily: "monospace", color: "var(--text)" }}>{m.machine_id}</span>
                       </div>
                     );
                   })}
                 </div>
               )}
-              <div style={{ display: "flex", gap: 14, marginTop: 12, fontSize: 11, color: "var(--muted)" }}>
-                {["RUNNING", "STOPPED", "OFFLINE"].map(s => (
+              <div style={{ display: "flex", gap: 14, marginTop: 12, fontSize: 11, color: "var(--muted)", flexWrap: "wrap" }}>
+                {["RUNNING", "IDLE", "STOPPED", "DOWNTIME", "OFFLINE"].map(s => (
                   <span key={s} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
                     <span style={{ width: 8, height: 8, borderRadius: "50%", background: SC[s] }} />{s}
                   </span>

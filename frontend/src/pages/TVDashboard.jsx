@@ -1,20 +1,26 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { io } from "socket.io-client";
 
+// Canonical fleet-status vocabulary (shared with Main/Operations dashboards):
+// RUNNING / IDLE / STOPPED / DOWNTIME / MAINTENANCE / OFFLINE.
 const STATUS_COLOR = {
-  DOWNTIME: "var(--crit)",
-  RUNNING:  "var(--green)",
-  STOPPED:  "var(--crit)",
-  OFFLINE:  "var(--gold)",
-  NO_DATA:  "var(--border)",
+  DOWNTIME:    "var(--crit)",
+  RUNNING:     "var(--green)",
+  IDLE:        "var(--gold)",
+  STOPPED:     "var(--crit)",
+  MAINTENANCE: "#2563eb",
+  OFFLINE:     "var(--gold)",
+  NO_DATA:     "var(--border)",
 };
 
 const STATUS_BG = {
-  DOWNTIME: "rgba(220,38,38,0.18)",
-  RUNNING:  "rgba(34,197,94,0.14)",
-  STOPPED:  "rgba(239,68,68,0.14)",
-  OFFLINE:  "rgba(245,158,11,0.14)",
-  NO_DATA:  "rgba(71,85,105,0.12)",
+  DOWNTIME:    "rgba(220,38,38,0.18)",
+  RUNNING:     "rgba(34,197,94,0.14)",
+  IDLE:        "rgba(245,158,11,0.14)",
+  STOPPED:     "rgba(239,68,68,0.14)",
+  MAINTENANCE: "rgba(37,99,235,0.16)",
+  OFFLINE:     "rgba(245,158,11,0.14)",
+  NO_DATA:     "rgba(71,85,105,0.12)",
 };
 
 const SHIFT_LABEL = { D: "Day", N: "Night", A: "Day", B: "Night" };

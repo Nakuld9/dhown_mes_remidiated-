@@ -2,9 +2,13 @@
 // Handlers moved VERBATIM; app.<m>('/api/downtime...') -> router.<m>('/...').
 // Mounted at /api/downtime. list/open/stats/reason no auth; POST/close OPERATOR.
 const express = require('express');
+const { DOWNTIME_CATEGORIES, findDowntimeDuplicate } = require('../lib/machine/telemetry');
 
 module.exports = ({ pool, verifyToken, requireRole, io, getShiftSettings, detectCurrentShift }) => {
   const router = express.Router();
+
+  // Configurable downtime category vocabulary (not a hardcoded business rule).
+  router.get('/categories', (req, res) => res.json({ categories: DOWNTIME_CATEGORIES }));
 
   // Every route below requires a valid session. Applied at router level so a
   // route added later is guarded by default; individual routes add requireRole
@@ -57,15 +61,41 @@ module.exports = ({ pool, verifyToken, requireRole, io, getShiftSettings, detect
 
   router.post("/", verifyToken, requireRole('OPERATOR'), async (req, res) => {
     try {
-      const { machine_id, reason, shift } = req.body;
+      const { machine_id, reason, shift, category, technician, remarks, maintenance_ref } = req.body;
       if (!machine_id) return res.status(400).json({ error: "machine_id is required" });
+      // Category is optional; when given it must be one of the known vocabulary.
+      if (category && !DOWNTIME_CATEGORIES.includes(category)) {
+        return res.status(400).json({ error: `Unknown category`, categories: DOWNTIME_CATEGORIES });
+      }
+      // Overlap / duplicate prevention (audit D-Med-1): a new manual entry that
+      // overlaps an existing OPEN downtime on the same machine is almost always an
+      // accident. Reject with the conflicting record unless the caller explicitly
+      // forces it — so manual entry stays possible but accidental doubles do not.
+      // (The auto-downtime path in live-data.routes already self-guards.)
+      if (!req.body.force) {
+        const open = (await pool.query(
+          `SELECT id, machine_id, source, external_ref, start_time, end_time
+             FROM machine_downtime WHERE machine_id=$1 AND status='OPEN'`, [machine_id])).rows;
+        const dup = findDowntimeDuplicate(
+          { machine_id, source: 'MANUAL', start_time: new Date().toISOString(), end_time: null }, open);
+        if (dup.duplicate) {
+          return res.status(409).json({
+            error: 'An overlapping open downtime already exists for this machine',
+            existing_id: dup.matchedId, kind: dup.kind,
+            hint: 'Close/resolve it first, or resend with force:true to record anyway',
+          });
+        }
+      }
       const shiftSettings = await getShiftSettings();
       const currentShift  = shift || detectCurrentShift(shiftSettings);
+      // Manual entry ALWAYS available (source='MANUAL') — independent of any vendor
+      // telemetry. The richer columns are additive and all nullable.
       const result = await pool.query(
-        `INSERT INTO machine_downtime (machine_id, reason, start_time, status, source, shift)
-         VALUES ($1, $2, NOW(), 'OPEN', 'MANUAL', $3)
+        `INSERT INTO machine_downtime (machine_id, reason, start_time, status, source, shift, category, technician, remarks, maintenance_ref)
+         VALUES ($1, $2, NOW(), 'OPEN', 'MANUAL', $3, $4, $5, $6, $7)
          RETURNING *`,
-        [machine_id, reason || 'Manual Entry', currentShift]
+        [machine_id, reason || 'Manual Entry', currentShift,
+         category || null, technician || null, remarks || null, maintenance_ref || null]
       );
       await pool.query(`UPDATE machines SET machine_status='STOPPED' WHERE machine_id=$1`, [machine_id]);
       await pool.query(
@@ -198,6 +228,29 @@ module.exports = ({ pool, verifyToken, requireRole, io, getShiftSettings, detect
         [reason.trim(), id]
       );
       if (r.rows.length === 0) return res.status(404).json({ error: "Record not found" });
+      res.json(r.rows[0]);
+    } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
+  });
+
+  // Enrich / resolve a downtime record: category, technician, remarks,
+  // maintenance_ref, resolution_status. Additive — does not change the
+  // open/close lifecycle (use /:id/close for that).
+  router.put("/:id/resolve", requireRole('OPERATOR'), async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { category, technician, remarks, maintenance_ref, resolution_status } = req.body;
+      if (category && !DOWNTIME_CATEGORIES.includes(category)) {
+        return res.status(400).json({ error: 'Unknown category', categories: DOWNTIME_CATEGORIES });
+      }
+      const sets = [], params = []; let p = 1;
+      const add = (col, val) => { if (val !== undefined) { sets.push(`${col}=$${p++}`); params.push(val === '' ? null : val); } };
+      add('category', category); add('technician', technician); add('remarks', remarks);
+      add('maintenance_ref', maintenance_ref); add('resolution_status', resolution_status);
+      if (sets.length === 0) return res.status(400).json({ error: 'No fields to update' });
+      params.push(id);
+      const r = await pool.query(
+        `UPDATE machine_downtime SET ${sets.join(', ')} WHERE id=$${p} RETURNING *`, params);
+      if (r.rows.length === 0) return res.status(404).json({ error: 'Record not found' });
       res.json(r.rows[0]);
     } catch (err) { console.error(err); res.status(500).json({ error: err.message }); }
   });

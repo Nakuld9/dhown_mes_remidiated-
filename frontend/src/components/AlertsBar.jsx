@@ -2,6 +2,7 @@
 
 const AlertsBar = () => {
   const [alerts, setAlerts] = useState([]);
+  const [state, setState] = useState("loading"); // loading | ok | error
 
   useEffect(() => {
     loadAlerts();
@@ -12,6 +13,7 @@ const AlertsBar = () => {
   const loadAlerts = async () => {
     try {
       const res = await fetch("/api/alerts");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
 
       const built = [];
@@ -30,8 +32,12 @@ const AlertsBar = () => {
       });
 
       setAlerts(built);
+      setState("ok");
     } catch (err) {
       console.error("AlertsBar:", err);
+      // Keep the last known alerts but flag that the latest refresh failed, so
+      // the bar never shows a false "no active alerts" when it simply couldn't load.
+      setState("error");
     }
   };
 
@@ -52,9 +58,13 @@ const AlertsBar = () => {
         <h3 style={{ color: "var(--crit)", margin: 0, minWidth: "140px" }}>Live Alerts</h3>
 
         {alerts.length === 0 ? (
-          <div style={{ color: "var(--green)", padding: "6px 12px" }}>
-            ✓ No active alerts
-          </div>
+          state === "loading" ? (
+            <div style={{ color: "var(--muted)", padding: "6px 12px" }}>Checking…</div>
+          ) : state === "error" ? (
+            <div style={{ color: "var(--gold)", padding: "6px 12px" }}>⚠ Unable to load alerts</div>
+          ) : (
+            <div style={{ color: "var(--green)", padding: "6px 12px" }}>✓ No active alerts</div>
+          )
         ) : (
           alerts.map((alert, i) => (
             <div

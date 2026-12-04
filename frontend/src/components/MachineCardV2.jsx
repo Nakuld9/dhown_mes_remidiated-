@@ -2,21 +2,35 @@ import React, { memo } from "react";
 import { Link } from "react-router-dom";
 
 // Status colours are hex (not CSS vars) so alpha compositing (`${sc}1f`) works.
-// They mirror the design tokens: ok / crit / idle / offline.
+// They mirror the design tokens: ok / crit / idle / offline. The vocabulary is
+// the canonical fleet-status set (RUNNING/IDLE/STOPPED/DOWNTIME/MAINTENANCE/
+// OFFLINE/INACTIVE) so a card label can never disagree with the fleet tiles.
 const STATUS_MAP = {
-  RUNNING:  { color: "var(--green)", label: "RUNNING" },
-  DOWNTIME: { color: "var(--crit)", label: "DOWNTIME" },
-  STOPPED:  { color: "var(--crit)", label: "STOPPED" },
-  OFFLINE:  { color: "var(--gold)", label: "OFFLINE" },
-  NO_DATA:  { color: "var(--faint)", label: "NO DATA" },
+  RUNNING:     { color: "var(--green)", label: "RUNNING" },
+  IDLE:        { color: "var(--gold)",  label: "IDLE" },
+  DOWNTIME:    { color: "var(--crit)",  label: "DOWNTIME" },
+  STOPPED:     { color: "var(--crit)",  label: "STOPPED" },
+  MAINTENANCE: { color: "#2563eb",      label: "MAINT" },
+  OFFLINE:     { color: "var(--gold)",  label: "OFFLINE" },
+  INACTIVE:    { color: "var(--faint)", label: "INACTIVE" },
+  NO_DATA:     { color: "var(--faint)", label: "NO DATA" },
 };
+// Freshness is about the DATA, not the machine: a stale reading is never shown as live.
+const FRESH_COLORS = { LIVE: "var(--green)", DELAYED: "var(--gold)", STALE: "var(--crit)", UNAVAILABLE: "var(--muted)" };
 
 const fmt = (v, d = 1) => (v == null ? "--" : Number(v).toFixed(d));
 
 const MachineCardV2 = memo(({ machine, supervisorMobile = "8727048169" }) => {
   const status = machine.live_status || "NO_DATA";
   const { color: sc, label: sl } = STATUS_MAP[status] || STATUS_MAP.NO_DATA;
-  const noData = status === "NO_DATA";
+  // "No live data" is driven by telemetry freshness (canonical) when available,
+  // otherwise inferred from status. Live numeric fields (rpm/counter/roll) are
+  // blanked whenever the reading is not LIVE/DELAYED — never show stale as live.
+  const fresh = machine.freshness || null;
+  const live = fresh
+    ? (fresh === "LIVE" || fresh === "DELAYED")
+    : (status === "RUNNING" || status === "IDLE" || status === "STOPPED");
+  const noData = !live;
 
   const rpm = noData ? "--" : String(machine.rpm ?? 0);
   const counter = noData ? "--" : String(machine.production_counter ?? 0);
@@ -114,6 +128,15 @@ const MachineCardV2 = memo(({ machine, supervisorMobile = "8727048169" }) => {
           <span style={{ fontFamily: "var(--mono)", color: "var(--faint)", letterSpacing: ".05em", textTransform: "uppercase", fontSize: "9px" }}>Operator </span>
           <span style={{ color: "var(--text)", fontWeight: "600" }}>{operator}</span>
         </div>
+
+        {/* Telemetry freshness + data source (merged from Machine Monitor) */}
+        {fresh && (
+          <div style={{ display: "flex", alignItems: "center", gap: "5px", marginBottom: "8px", fontFamily: "var(--mono)", fontSize: "8.5px" }}>
+            <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: FRESH_COLORS[fresh] || "var(--muted)" }} />
+            <span style={{ color: FRESH_COLORS[fresh] || "var(--muted)", fontWeight: "700", letterSpacing: ".05em" }}>{fresh}</span>
+            <span style={{ color: "var(--faint)" }}>· {machine.data_source || "MANUAL"}</span>
+          </div>
+        )}
 
         {/* Metrics grid - 2 rows x 3 cols */}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px 10px", marginBottom: "8px" }}>

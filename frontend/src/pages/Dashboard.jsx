@@ -58,23 +58,28 @@ const HeaderBar = memo(() => {
 HeaderBar.displayName = "HeaderBar";
 
 /* ── KPI ROW ────────────────────────────────────────── */
-const KPIRow = memo(({ machines }) => {
-  const total = machines.length;
-  const running = machines.filter(m => m.live_status === "RUNNING").length;
-  const stopped = machines.filter(m => m.live_status === "STOPPED").length;
-  const downtime = machines.filter(m => m.live_status === "DOWNTIME").length;
-  const noData = machines.filter(m => m.live_status === "NO_DATA").length;
-  const offline = machines.filter(m => m.live_status === "OFFLINE" || m.live_status === "NO_DATA").length;
-  const allNoData = total > 0 && machines.every(m => m.live_status === "NO_DATA");
+// Status counts come from the ONE canonical fleet-status snapshot (same calc the
+// Operations and TV dashboards use) so the numbers can never disagree. When the
+// snapshot has not loaded yet we fall back to a client-side tally of /api/machines.
+const KPIRow = memo(({ machines, fleet }) => {
+  const c = fleet && fleet.counts ? fleet.counts : null;
+  const total = c ? c.active_total : machines.length;
+  const running = c ? c.RUNNING : machines.filter(m => m.live_status === "RUNNING").length;
+  const stopped = c ? c.STOPPED : machines.filter(m => m.live_status === "STOPPED").length;
+  const downtime = c ? c.DOWNTIME : machines.filter(m => m.live_status === "DOWNTIME").length;
+  const idle = c ? c.IDLE : machines.filter(m => m.live_status === "IDLE").length;
+  // Machines we actually have a live/delayed reading from = RUNNING + IDLE + STOPPED.
+  const available = running + idle + stopped;
+  // No live telemetry from any active machine → show "--" rather than a false 0%.
+  const anyLive = available > 0;
 
   const todayKg = machines.reduce((s, m) => s + Number(m.today_production_kg || 0), 0);
   const shiftKg = machines.reduce((s, m) => s + Number(m.shift_production_kg || 0), 0);
-  const efficiency = total === 0 || allNoData ? "--" : Math.round((running / total) * 100) + "%";
-  // Utilization = running / machines that were actually AVAILABLE to run.
-  // Downtime and no-data machines are excluded from the denominator (they were
-  // not available to produce), matching the backend rule in dashboard.routes.js.
-  const available = total - noData - downtime;
-  const utilization = total === 0 || allNoData || available <= 0 ? "--" : Math.round((running / available) * 100) + "%";
+  const allNoData = total > 0 && !anyLive;
+  const efficiency = total === 0 || !anyLive ? "--" : Math.round((running / total) * 100) + "%";
+  // Utilization = running / machines that were actually AVAILABLE to run,
+  // matching the backend rule in dashboard.routes.js / fleet-status.js.
+  const utilization = !anyLive || available <= 0 ? "--" : Math.round((running / available) * 100) + "%";
 
   const kpis = [
     { label: "Today's Production", value: allNoData ? "--" : todayKg.toFixed(1), unit: "kg", rail: "var(--yellow)", lead: true },
@@ -135,6 +140,49 @@ const Section = memo(({ title, children, style = {} }) => (
   </div>
 ));
 Section.displayName = "Section";
+
+/* ── FLEET STATUS TILES (merged from the retired Machine Monitor) ─────────────
+   Renders the canonical fleet-status snapshot: one count tile per status plus
+   the active-machine total. Same numbers as the KPI row and the Operations /
+   TV dashboards — there is no second status calculation. */
+const FLEET_ORDER = ["RUNNING", "IDLE", "STOPPED", "DOWNTIME", "MAINTENANCE", "OFFLINE"];
+const FLEET_STATUS_COLORS = {
+  RUNNING: "var(--ok)", IDLE: "var(--idle)", STOPPED: "var(--crit)",
+  DOWNTIME: "var(--crit)", MAINTENANCE: "#2563eb", OFFLINE: "var(--idle)",
+};
+
+const FleetStatusTiles = memo(({ fleet }) => {
+  if (!fleet || !fleet.counts) return null;
+  const c = fleet.counts;
+  const tiles = [
+    { label: "Active Machines", value: c.active_total ?? 0, color: "var(--yellow)" },
+    ...FLEET_ORDER.map(s => ({ label: s, value: c[s] || 0, color: FLEET_STATUS_COLORS[s] || "var(--muted)" })),
+  ];
+  const asOf = fleet.as_of ? new Date(fleet.as_of).toLocaleTimeString() : null;
+  const title = "FLEET STATUS"
+    + (asOf ? ` · AS OF ${asOf}` : "")
+    + (c.inactive ? ` · ${c.inactive} INACTIVE` : "");
+  return (
+    <Section title={title}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: "8px" }}>
+        {tiles.map(t => (
+          <div key={t.label} style={{
+            background: "var(--surface)", border: "1px solid var(--border)",
+            borderRadius: "var(--r-sm)", padding: "10px 8px", textAlign: "center",
+          }}>
+            <div style={{ fontFamily: "var(--mono)", fontSize: "24px", fontWeight: 800, color: t.color, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>
+              {t.value}
+            </div>
+            <div style={{ fontFamily: "var(--mono)", fontSize: "8.5px", letterSpacing: ".1em", textTransform: "uppercase", color: "var(--muted)", marginTop: "6px" }}>
+              {t.label}
+            </div>
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+});
+FleetStatusTiles.displayName = "FleetStatusTiles";
 
 /* ── EVENT TIMELINE ─────────────────────────────────── */
 const EventTimeline = memo(({ machines }) => {
@@ -210,23 +258,49 @@ const QUICK_ACTIONS = [
 const Dashboard = () => {
   const nav = useNavigate();
   const [machines, setMachines] = useState([]);
+  const [fleet, setFleet] = useState(null);
   const [error, setError] = useState(null);
   const [fabOpen, setFabOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
-      const res = await fetch("/api/machines");
+      // /api/machines keeps the rich per-card production detail; the canonical
+      // fleet-status snapshot supplies the authoritative status, freshness and
+      // data source. We merge them so the grid, the tiles and the KPI row all
+      // agree — one status calculation, shared with Operations and TV.
+      const [res, fRes] = await Promise.all([
+        fetch("/api/machines"),
+        fetch("/api/machines/fleet-status"),
+      ]);
       if (!res.ok) throw new Error(`Server error ${res.status}`);
       const data = await res.json();
+      let fleetSnap = null;
+      if (fRes.ok) { try { fleetSnap = await fRes.json(); } catch { fleetSnap = null; } }
+      const fmap = {};
+      (fleetSnap && Array.isArray(fleetSnap.machines) ? fleetSnap.machines : [])
+        .forEach(fm => { fmap[fm.machine_id] = fm; });
+
       setMachines(
-        data.map((m) => ({
-          ...m,
-          work_center: m.machine_id,
-          operator: m.assigned_operator || m.operator_name || "Not Assigned",
-          dc_status: m.live_status === "NO_DATA" ? "OFFLINE" : m.dc_status || "OFFLINE",
-          shift: m.live_shift || "",
-        }))
+        data.map((m) => {
+          const fm = fmap[m.machine_id] || {};
+          const canonStatus = fm.status || m.live_status;
+          return {
+            ...m,
+            work_center: m.machine_id,
+            operator: m.assigned_operator || m.operator_name || "Not Assigned",
+            dc_status: (canonStatus === "OFFLINE" || m.live_status === "NO_DATA") ? "OFFLINE" : m.dc_status || "OFFLINE",
+            shift: m.live_shift || "",
+            // Canonical overrides — the card now matches the fleet tiles exactly.
+            live_status: canonStatus,
+            status: canonStatus,
+            freshness: fm.freshness,
+            age_seconds: fm.age_seconds,
+            data_source: fm.data_source,
+            source_state: fm.source_state,
+          };
+        })
       );
+      setFleet(fleetSnap);
       setError(null);
     } catch (err) {
       console.error(err);
@@ -266,7 +340,10 @@ const Dashboard = () => {
       )}
 
       {/* ROW 1: KPI Cards — 8 across full width */}
-      <KPIRow machines={machines} />
+      <KPIRow machines={machines} fleet={fleet} />
+
+      {/* ROW 1a: Fleet status tiles (merged from the retired Machine Monitor) */}
+      <FleetStatusTiles fleet={fleet} />
 
       {/* ROW 1b: AI Insights — proactive feed of what needs attention */}
       <MorningBriefing />
@@ -308,7 +385,11 @@ const Dashboard = () => {
       </Section>
 
       {/* ═══ QUICK ACTION FAB ═══ */}
-      <div style={{ position: "fixed", bottom: 24, right: 24, zIndex: 9999 }}>
+      {/* Stacked ABOVE the global Ask-AI FAB in the bottom-right corner: the AI
+          button sits at right:90/bottom:24, so this at right:24/bottom:88 shares
+          neither its x nor y range — no overlap — and stays clear of the left
+          sidebar (D6). */}
+      <div style={{ position: "fixed", bottom: 88, right: 24, zIndex: 9999 }}>
         {fabOpen && (
           <div style={{
             background: "rgba(18,18,22,.97)",

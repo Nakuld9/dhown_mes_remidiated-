@@ -135,6 +135,10 @@ function App() {
                 <Routes>
                   <Route path="/"             element={<Dashboard />} />
                   <Route path="/machines"     element={<Machines />} />
+                  {/* Machine Monitor retired — merged into the Main Dashboard (fleet
+                      tiles + per-machine freshness/source). /machine-monitor now
+                      redirects to the dashboard so old links/bookmarks still work. */}
+                  <Route path="/machine-monitor" element={<Navigate to="/" replace />} />
                   <Route path="/production"   element={<Production />} />
                   <Route path="/operators"    element={<Operators />} />
                   <Route path="/downtime"     element={<Downtime />} />
